@@ -166,7 +166,7 @@ fn get_str_list(value: &Value, path: &str) -> Vec<String> {
 const DEFAULT_CONFIG: &str = r#"{
   "twitch": { "target_channel": "", "admin_users": [] },
   "song": { "max_duration_seconds": 900, "audio_quality": 192, "audio_format": "mp3" },
-  "download": { "download_dir": "./downloads", "youtube_category": "Music", "channel_whitelist_enabled": false },
+  "download": { "download_dir": "~/.local/share/melos/downloads", "youtube_category": "Music", "channel_whitelist_enabled": false },
   "queue": { "max_size": 50 },
   "vote": { "required_count": 3 },
   "playlist": { "max_pompa_songs": 5, "pompa_cooldown_minutes": 15 },
@@ -216,7 +216,12 @@ impl Config {
             song_precheck_timeout: get_i64(&raw, "song.precheck_timeout", 45),
 
             // ── Download ──
-            download_dir: get(&raw, "download.download_dir", || "./downloads".to_string()),
+            download_dir: {
+                let d = get(&raw, "download.download_dir", || "~/.local/share/melos/downloads".to_string());
+                if d.starts_with("~/") {
+                    if let Ok(h) = std::env::var("HOME") { format!("{h}/{}", &d[2..]) } else { d }
+                } else { d }
+            },
             max_workers: 5,
             download_timeout: 60,
             youtube_category: get(&raw, "download.youtube_category", || "Music".to_string()),
@@ -309,7 +314,7 @@ mod tests {
         assert_eq!(c.audio_quality, 192);
         assert_eq!(c.audio_format, "mp3");
         assert_eq!(c.song_precheck_timeout, 45);
-        assert_eq!(c.download_dir, "./downloads");
+        assert!(c.download_dir.ends_with(".local/share/melos/downloads"));
         assert_eq!(c.max_workers, 5);
         assert_eq!(c.download_timeout, 60);
         assert_eq!(c.youtube_category, "Music");
