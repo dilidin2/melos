@@ -162,10 +162,35 @@ fn get_str_list(value: &Value, path: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Written once on first run so the config file exists and is editable.
+const DEFAULT_CONFIG: &str = r#"{
+  "twitch": { "target_channel": "", "admin_users": [] },
+  "song": { "max_duration_seconds": 900, "audio_quality": 192, "audio_format": "mp3" },
+  "download": { "download_dir": "./downloads", "youtube_category": "Music", "channel_whitelist_enabled": false },
+  "queue": { "max_size": 50 },
+  "vote": { "required_count": 3 },
+  "playlist": { "max_pompa_songs": 5, "pompa_cooldown_minutes": 15 },
+  "dashboard": { "enabled": true, "port": 8070, "host": "0.0.0.0" },
+  "logging": { "level": "INFO", "file": "twitch_sr.log" }
+}
+"#;
+
+fn ensure_default_config(path: &str) {
+    let p = Path::new(path);
+    if p.exists() {
+        return;
+    }
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(p, DEFAULT_CONFIG);
+}
+
 impl Config {
     /// Loads configuration from `config.json` at `path`, applying defaults for
     /// any missing key (matching the Python fallbacks exactly).
     pub fn load(path: &str) -> Self {
+        ensure_default_config(path);
         let raw: Value = if Path::new(path).exists() {
             fs::read_to_string(path)
                 .ok()
