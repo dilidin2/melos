@@ -1,0 +1,18 @@
+[package]
+name = "melos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Melos — Twitch song request bot (headless binary)"
+
+# The executable is named `melos`: it wires all core components and runs the
+# bot headless (SSH, systemd, debugging).
+[[bin]]
+name = "melos"
+path = "src/main.rs"
+
+[dependencies]
+melos-core = { path = "../melos-core" }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

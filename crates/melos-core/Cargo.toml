@@ -1,0 +1,23 @@
+[package]
+name = "melos-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+indexmap = { workspace = true }
+chrono = { workspace = true }
+regex = { workspace = true }
+rand = { workspace = true }
+uuid = { workspace = true }
+rodio = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+tokio-tungstenite = { workspace = true }
+rustls = { workspace = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+tracing = { workspace = true }
+twitch-auth = { path = "../../../twitch-auth" }
