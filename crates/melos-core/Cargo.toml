@@ -20,4 +20,4 @@ rustls = { workspace = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }
 tracing = { workspace = true }
-twitch-auth = { path = "../../../twitch-auth" }
+twitch-auth = { git = "https://github.com/dilidin2/twitch-auth", branch = "main" }
