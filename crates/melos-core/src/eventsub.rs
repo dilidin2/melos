@@ -12,8 +12,12 @@
 //!    `metadata.subscription_type`, the event data in `payload.event`
 //!
 //! `session_keepalive` messages arrive every ~10 seconds and are ignored.
-//! When the connection drops, the caller reconnects and re-subscribes
-//! (Twitch does not persist subscriptions across connections).
+//! On `session_reconnect` the reader task connects to `reconnect_url` and,
+//! once the new `session_welcome` arrives, switches to the new stream:
+//! Twitch migrates the subscriptions, so no re-subscribe is needed. Only
+//! when the connection drops outright does the caller reconnect and
+//! re-subscribe (Twitch does not persist subscriptions across
+//! connections).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -59,7 +63,9 @@ fn parse_event(subscription_type: &str, e: &serde_json::Value) -> Option<EventSu
 
 /// A connected EventSub session.
 pub struct EventSub {
-    session_id: String,
+    /// Every session ID this connection has used, in order: the initial
+    /// `session_welcome` plus each `session_reconnect` migration.
+    session_ids: Arc<std::sync::Mutex<Vec<String>>>,
     event_rx: mpsc::UnboundedReceiver<EventSubEvent>,
     connected: Arc<AtomicBool>,
 }
@@ -76,14 +82,14 @@ impl EventSub {
         let (_ws_tx, ws_rx) = ws.split();
 
         let (event_tx, event_rx) = mpsc::unbounded_channel::<EventSubEvent>();
-        let session_id: Arc<std::sync::Mutex<Option<String>>> =
-            Arc::new(std::sync::Mutex::new(None));
+        let session_ids: Arc<std::sync::Mutex<Vec<String>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
         let welcome = Arc::new(tokio::sync::Notify::new());
         let connected = Arc::new(AtomicBool::new(true));
 
         // Reader task: parses incoming messages and routes them.
         {
-            let sid = Arc::clone(&session_id);
+            let session_ids = Arc::clone(&session_ids);
             let welcome = Arc::clone(&welcome);
             let event_tx = event_tx;
             let connected = Arc::clone(&connected);
@@ -109,7 +115,11 @@ impl EventSub {
                                 .and_then(|s| s.get("id"))
                                 .and_then(|i| i.as_str());
                             if let Some(value) = value {
-                                *sid.lock().unwrap() = Some(value.to_string());
+                                let mut ids = session_ids.lock().unwrap();
+                                if ids.last().map(|l| l.as_str()) != Some(value) {
+                                    ids.push(value.to_string());
+                                }
+                                drop(ids);
                                 welcome.notify_waiters();
                             }
                         }
@@ -126,6 +136,91 @@ impl EventSub {
                                 }
                             }
                         }
+                        "session_reconnect" => {
+                            // Twitch migrates the subscriptions to the new
+                            // session once the new connection receives its
+                            // welcome: connect there now, keep reading the
+                            // old stream until then, then switch. On any
+                            // failure, end the reader and let the caller
+                            // reconnect and re-subscribe from scratch.
+                            let url = v
+                                .get("payload")
+                                .and_then(|p| p.get("session"))
+                                .and_then(|s| s.get("reconnect_url"))
+                                .and_then(|u| u.as_str())
+                                .map(str::to_string);
+                            let Some(url) = url else {
+                                continue;
+                            };
+                            let Ok((ws2, _)) = connect_async(&url).await else {
+                                break;
+                            };
+                            let (_tx2, mut rx2) = ws2.split();
+                            let deadline =
+                                tokio::time::Instant::now() + WELCOME_TIMEOUT;
+                            let mut migrated = false;
+                            while tokio::time::Instant::now() < deadline {
+                                let msg = tokio::select! {
+                                    biased;
+                                    _ = tokio::time::sleep_until(deadline) => None,
+                                    m = rx2.next() => m,
+                                };
+                                let Some(Ok(msg)) = msg else {
+                                    break;
+                                };
+                                let tokio_tungstenite::tungstenite::Message::Text(
+                                    text,
+                                ) = msg else {
+                                    continue;
+                                };
+                                let Ok(v2) = serde_json::from_str::<serde_json::Value>(&text) else {
+                                    continue;
+                                };
+                                let mt2 = v2
+                                    .get("metadata")
+                                    .and_then(|m| m.get("message_type"))
+                                    .and_then(|t| t.as_str())
+                                    .unwrap_or("");
+                                match mt2 {
+                                    "session_welcome" => {
+                                        if let Some(id) = v2
+                                            .get("payload")
+                                            .and_then(|p| p.get("session"))
+                                            .and_then(|s| s.get("id"))
+                                            .and_then(|i| i.as_str())
+                                        {
+                                            let mut ids = session_ids.lock().unwrap();
+                                            if ids.last().map(|l| l.as_str()) != Some(id) {
+                                                ids.push(id.to_string());
+                                            }
+                                        }
+                                        migrated = true;
+                                        break;
+                                    }
+                                    "notification" => {
+                                        let sub_type = v2
+                                            .get("metadata")
+                                            .and_then(|m| m.get("subscription_type"))
+                                            .and_then(|t| t.as_str())
+                                            .unwrap_or("");
+                                        if let Some(e) =
+                                            v2.get("payload").and_then(|p| p.get("event"))
+                                        {
+                                            if let Some(event) = parse_event(sub_type, e) {
+                                                let _ = event_tx.send(event);
+                                            }
+                                        }
+                                    }
+                                    "session_close" => break,
+                                    _ => {}
+                                }
+                            }
+                            if migrated {
+                                stream = rx2;
+                                continue;
+                            }
+                            break;
+                        }
                         "session_close" => {
                             tracing::info!("EventSub session closed by Twitch");
                             break;
@@ -137,8 +232,8 @@ impl EventSub {
             });
         }
 
-        let mut this = Self {
-            session_id: String::new(),
+        let this = Self {
+            session_ids: Arc::clone(&session_ids),
             event_rx,
             connected,
         };
@@ -146,8 +241,7 @@ impl EventSub {
         // Wait for session_welcome.
         let deadline = tokio::time::Instant::now() + WELCOME_TIMEOUT;
         loop {
-            if let Some(sid) = session_id.lock().unwrap().clone() {
-                this.session_id = sid;
+            if !session_ids.lock().unwrap().is_empty() {
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -159,13 +253,25 @@ impl EventSub {
             }
         }
 
-        tracing::info!("EventSub session started (session_id={})", this.session_id);
+        tracing::info!("EventSub session started (session_id={})", this.session_id());
         Ok(this)
     }
 
-    /// The session ID, used to bind REST subscriptions to this connection.
-    pub fn session_id(&self) -> &str {
-        &self.session_id
+    /// The current session ID, used to bind REST subscriptions to this
+    /// connection.
+    pub fn session_id(&self) -> String {
+        self.session_ids
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Every session ID this connection has used (initial session plus
+    /// any `session_reconnect` migrations), in order.
+    pub fn session_ids(&self) -> Vec<String> {
+        self.session_ids.lock().unwrap().clone()
     }
 
     /// Receives the next event, or `None` when the event channel has closed

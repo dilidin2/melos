@@ -247,11 +247,34 @@ impl HelixClient {
             .ok_or("no subscription id in response".into())
     }
 
-    /// Lists the authenticated user's EventSub subscriptions
-    /// (`GET /eventsub/subscriptions`).
+    /// Lists all of the authenticated user's EventSub subscriptions
+    /// (`GET /eventsub/subscriptions`), following `pagination.cursor`:
+    /// Twitch does not guarantee a page size, so a single response can
+    /// silently hide stale subs on later pages. Returns a combined
+    /// `{"data": [...]}` value.
     pub async fn list_eventsub_subscriptions(&self) -> Result<serde_json::Value, String> {
-        self.call(reqwest::Method::GET, "/eventsub/subscriptions", None)
-            .await
+        let mut all = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let path = match &after {
+                Some(cursor) => format!("/eventsub/subscriptions?first=100&after={cursor}"),
+                None => "/eventsub/subscriptions?first=100".to_string(),
+            };
+            let v = self.call(reqwest::Method::GET, &path, None).await?;
+            if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
+                all.extend(arr.iter().cloned());
+            }
+            let cursor = v
+                .get("pagination")
+                .and_then(|p| p.get("cursor"))
+                .and_then(|c| c.as_str())
+                .filter(|c| !c.is_empty());
+            match cursor {
+                Some(c) => after = Some(c.to_string()),
+                None => break,
+            }
+        }
+        Ok(serde_json::json!({ "data": all }))
     }
 
     /// Deletes an EventSub subscription (`DELETE /eventsub/subscriptions?id=...`).
@@ -607,9 +630,10 @@ async fn run_eventsub_supervisor(
     let mut backoff_secs: u64 = 1;
 
     // Startup cleanup: a previous process (crash, restart) can leave
-    // disconnected subscriptions behind. They still count against Twitch's
-    // cap of 3 subscriptions per type+condition and block this process with
-    // HTTP 429 "maximum subscriptions with type and condition exceeded".
+    // disconnected subscriptions behind, and live ones bound to dead
+    // sessions keep the cap of 3 enabled/pending subscriptions per
+    // type+condition full, blocking this process with HTTP 429
+    // "maximum subscriptions with type and condition exceeded".
     reap_stale_chat_subscriptions(&helix, "channel.chat.message", &channel_user_id, &bot_user_id)
         .await;
 
@@ -641,7 +665,7 @@ async fn run_eventsub_supervisor(
             .create_eventsub_websocket_subscription(
                 "channel.chat.message",
                 &condition,
-                conn.session_id(),
+                &conn.session_id(),
             )
             .await
         {
@@ -654,12 +678,15 @@ async fn run_eventsub_supervisor(
             Err(e) => {
                 tracing::error!("Failed to subscribe to chat messages: {e}");
                 connected.store(false, Ordering::SeqCst);
-                sleep_backoff(backoff_secs).await;
-                backoff_secs = (backoff_secs * 2).min(60);
-                // A 429 here means stale disconnected subscriptions fill the
-                // cap. Reap them so the next attempt can succeed.
+                // This session is abandoned: drop any sub still bound to
+                // a session this process created (even `enabled` ones)
+                // and stale disconnected subs, before backing off, so the
+                // next attempt does not hit the 3-per-condition cap.
+                reap_own_session_subscriptions(&helix, &conn.session_ids()).await;
                 reap_stale_chat_subscriptions(&helix, "channel.chat.message", &channel_user_id, &bot_user_id)
                     .await;
+                sleep_backoff(backoff_secs).await;
+                backoff_secs = (backoff_secs * 2).min(60);
                 continue;
             }
         }
@@ -703,9 +730,63 @@ async fn run_eventsub_supervisor(
         if shutdown.load(Ordering::SeqCst) {
             break;
         }
+        // The session is dead: free its subscriptions now instead of
+        // waiting for Twitch to flip them to `websocket_disconnected`,
+        // otherwise a reconnect while the cap is full 429s for minutes.
+        reap_own_session_subscriptions(&helix, &conn.session_ids()).await;
         tracing::info!("EventSub disconnected — reconnecting...");
         sleep_backoff(backoff_secs).await;
         backoff_secs = (backoff_secs * 2).min(60);
+    }
+}
+
+/// Deletes every subscription bound to one of the given session IDs,
+/// whatever its status. Only call this when those sessions are known
+/// dead (subscribe failed, or the reader ended): it frees the
+/// 3-enabled/pending-per-condition cap immediately, including subs
+/// Twitch still reports as `enabled`, and never touches subscriptions
+/// owned by other processes (their session IDs are not in the list).
+///
+/// Best-effort: listing or deleting failures are logged and skipped.
+async fn reap_own_session_subscriptions(
+    helix: &HelixClient,
+    session_ids: &[String],
+) {
+    if session_ids.is_empty() {
+        return;
+    }
+    let listing = match helix.list_eventsub_subscriptions().await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("Could not list EventSub subscriptions for own-session cleanup: {e}");
+            return;
+        }
+    };
+    let Some(subs) = listing.get("data").and_then(|d| d.as_array()) else {
+        return;
+    };
+    for s in subs {
+        let Some(session_id) = s
+            .get("transport")
+            .and_then(|t| t.get("session_id"))
+            .and_then(|v| v.as_str())
+        else {
+            continue;
+        };
+        if !session_ids.iter().any(|id| id == session_id) {
+            continue;
+        }
+        let Some(id) = s.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        match helix.delete_eventsub_subscription(id).await {
+            Ok(()) => tracing::info!(
+                "Reaped own EventSub subscription {id} (dead session_id={session_id})"
+            ),
+            Err(e) => {
+                tracing::warn!("Could not delete own EventSub subscription {id}: {e}")
+            }
+        }
     }
 }
 
@@ -717,11 +798,15 @@ async fn sleep_backoff(secs: u64) {
 /// status `websocket_disconnected`, disconnected for at least
 /// [`STALE_SUB_MIN_AGE_SECS`].
 ///
-/// Twitch counts disconnected-but-not-reaped subscriptions against the cap
-/// of 3 per type+condition, so stale ones left by a dead process block new
-/// subscriptions with HTTP 429. The age threshold protects bots that are
-/// mid-reconnect via `reconnect_url`: they reconnect within seconds, so
-/// only subscriptions disconnected for minutes are touched.
+/// Stale subs left by a dead process can block new subscriptions with
+/// HTTP 429 once they keep the 3-per-condition cap full. The age is
+/// measured from `transport.disconnected_at` (when the WebSocket was
+/// lost), not `connected_at` (when the session started): a fresh session
+/// that died immediately must not wait 5 minutes to be reaped, and an
+/// old session that just dropped must not be reaped instantly. The
+/// threshold also protects bots that are mid-reconnect via
+/// `reconnect_url`: they reconnect within seconds, so only
+/// subscriptions disconnected for minutes are touched.
 ///
 /// Best-effort: listing or deleting failures are logged and skipped.
 async fn reap_stale_chat_subscriptions(
@@ -744,10 +829,10 @@ async fn reap_stale_chat_subscriptions(
         bot_user_id,
         chrono::Utc::now(),
     );
-    for (id, connected_at) in stale {
+    for (id, disconnected_at) in stale {
         match helix.delete_eventsub_subscription(&id).await {
             Ok(()) => tracing::info!(
-                "Reaped stale EventSub subscription {id} (connected_at={connected_at})"
+                "Reaped stale EventSub subscription {id} (disconnected_at={disconnected_at})"
             ),
             Err(e) => {
                 tracing::warn!("Could not delete stale EventSub subscription {id}: {e}")
@@ -758,8 +843,9 @@ async fn reap_stale_chat_subscriptions(
 
 /// Picks the subscriptions to delete from a `GET /eventsub/subscriptions`
 /// listing: same type and condition, status `websocket_disconnected`, and
-/// `transport.connected_at` older than [`STALE_SUB_MIN_AGE_SECS`] (a missing
-/// timestamp counts as abandoned). Returns `(id, connected_at)` pairs.
+/// `transport.disconnected_at` older than [`STALE_SUB_MIN_AGE_SECS`] (a
+/// missing timestamp counts as abandoned). Returns `(id, disconnected_at)`
+/// pairs.
 fn stale_subscriptions(
     listing: &serde_json::Value,
     event_type: &str,
@@ -787,11 +873,11 @@ fn stale_subscriptions(
                     {
                         return None;
                     }
-                    let connected_at_raw = s
+                    let disconnected_at_raw = s
                         .get("transport")
-                        .and_then(|t| t.get("connected_at"))
+                        .and_then(|t| t.get("disconnected_at"))
                         .and_then(|v| v.as_str());
-                    let abandoned = match connected_at_raw
+                    let abandoned = match disconnected_at_raw
                         .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
                     {
                         Some(ts) => now.signed_duration_since(ts) >= min_age,
@@ -801,7 +887,7 @@ fn stale_subscriptions(
                     if abandoned {
                         Some((
                             s.get("id")?.as_str()?.to_string(),
-                            connected_at_raw.unwrap_or("?").to_string(),
+                            disconnected_at_raw.unwrap_or("?").to_string(),
                         ))
                     } else {
                         None
@@ -912,7 +998,7 @@ mod tests {
 
     // ── stale subscription reaping ──────────────────────────────────────────
 
-    fn sub_json(id: &str, status: &str, connected_at: Option<&str>) -> serde_json::Value {
+    fn sub_json(id: &str, status: &str, disconnected_at: Option<&str>) -> serde_json::Value {
         serde_json::json!({
             "id": id,
             "type": "channel.chat.message",
@@ -924,7 +1010,8 @@ mod tests {
             "transport": {
                 "method": "websocket",
                 "session_id": "sess",
-                "connected_at": connected_at,
+                "connected_at": "2026-12-15T10:00:00Z",
+                "disconnected_at": disconnected_at,
             },
         })
     }
@@ -956,8 +1043,19 @@ mod tests {
         // A bot mid-reconnect via reconnect_url must not lose its sub.
         let now =
             chrono::DateTime::parse_from_rfc3339("2026-12-15T22:00:00Z").unwrap().with_timezone(&chrono::Utc);
-        let young = sub_json("aaa", "websocket_disconnected", Some("2026-12-15T21:59:00Z"));
+        let young = sub_json("aaa", "websocket_disconnected", Some("2026-12-15T21:59:30Z"));
         assert!(reap(&[young], now).is_empty());
+    }
+
+    #[test]
+    fn reap_ages_by_disconnected_at_not_connected_at() {
+        // Regression: the session started at 10:00 (hours old), but it
+        // only dropped 30s ago. Aging by connected_at reaped it instantly;
+        // the grace period must run from disconnected_at.
+        let now =
+            chrono::DateTime::parse_from_rfc3339("2026-12-15T22:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        let just_dropped = sub_json("aaa", "websocket_disconnected", Some("2026-12-15T21:59:30Z"));
+        assert!(reap(&[just_dropped], now).is_empty());
     }
 
     #[test]
