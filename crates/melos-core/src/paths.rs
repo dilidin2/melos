@@ -48,6 +48,12 @@ impl MelosPaths {
             data_dir,
         }
     }
+
+    /// `~/.config/melos/data`: small state files (queue, blacklist, stats,
+    /// playlists, the owned EventSub subscription id).
+    pub fn state_dir(&self) -> PathBuf {
+        self.config_dir.join("data")
+    }
 }
 
 #[cfg(test)]

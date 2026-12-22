@@ -40,7 +40,7 @@ fn main() {
 
     // ── System paths (XDG layout, see module docs) ──────────────────────────
     let paths = MelosPaths::init();
-    let state_dir = paths.config_dir.join("data");
+    let state_dir = paths.state_dir();
     let download_dir = paths.data_dir.join("downloads");
 
     let config = Config::load(paths.config_dir.join("config.json").to_str().unwrap());
