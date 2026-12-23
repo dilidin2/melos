@@ -97,40 +97,148 @@ impl CommandProcessor {
 
         // (regex, needs_admin, handler) — same order as the original.
         let commands: Vec<(Regex, bool, Handler)> = vec![
-            (compile(&format!("{prefix}create\\s+(\\w+)$")), false, Handler::Create),
-            (compile(&format!("{prefix}playlist(?:\\s+(\\w+)(?:\\s+(\\d+))?)?$")), false, Handler::Playlist),
-            (compile(&format!("{prefix}add\\s+(\\w+)\\s+(.+)$")), false, Handler::Add),
-            (compile(&format!("{prefix}remove\\s+(\\w+)\\s+(.+)$")), false, Handler::Remove),
-            (compile(&format!("{prefix}move\\s+(\\w+)\\s+(\\d+)\\s+(\\d+)$")), false, Handler::Move),
-            (compile(&format!("{prefix}clear\\s+(\\w+)$")), false, Handler::Clear),
-            (compile(&format!("{prefix}pump(?:\\s+(\\w+)(?:\\s+(\\d+))?)?$")), false, Handler::Pump),
-            (compile(&format!("{prefix}blacklist\\s+(\\w+)$")), true, Handler::Blacklist),
-            (compile(&format!("{prefix}unblacklist\\s+(\\w+)$")), true, Handler::Unblacklist),
-            (compile(&format!("{prefix}blacklist_list$")), true, Handler::BlacklistList),
+            (
+                compile(&format!("{prefix}create\\s+(\\w+)$")),
+                false,
+                Handler::Create,
+            ),
+            (
+                compile(&format!("{prefix}playlist(?:\\s+(\\w+)(?:\\s+(\\d+))?)?$")),
+                false,
+                Handler::Playlist,
+            ),
+            (
+                compile(&format!("{prefix}add\\s+(\\w+)\\s+(.+)$")),
+                false,
+                Handler::Add,
+            ),
+            (
+                compile(&format!("{prefix}remove\\s+(\\w+)\\s+(.+)$")),
+                false,
+                Handler::Remove,
+            ),
+            (
+                compile(&format!("{prefix}move\\s+(\\w+)\\s+(\\d+)\\s+(\\d+)$")),
+                false,
+                Handler::Move,
+            ),
+            (
+                compile(&format!("{prefix}clear\\s+(\\w+)$")),
+                false,
+                Handler::Clear,
+            ),
+            (
+                compile(&format!("{prefix}pump(?:\\s+(\\w+)(?:\\s+(\\d+))?)?$")),
+                false,
+                Handler::Pump,
+            ),
+            (
+                compile(&format!("{prefix}blacklist\\s+(\\w+)$")),
+                true,
+                Handler::Blacklist,
+            ),
+            (
+                compile(&format!("{prefix}unblacklist\\s+(\\w+)$")),
+                true,
+                Handler::Unblacklist,
+            ),
+            (
+                compile(&format!("{prefix}blacklist_list$")),
+                true,
+                Handler::BlacklistList,
+            ),
             (compile(&format!("{prefix}skip$")), true, Handler::Skip),
-            (compile(&format!("{prefix}trust_channel\\s+(.+)$")), true, Handler::TrustChannel),
-            (compile(&format!("{prefix}untrust_channel\\s+(\\w+)$")), true, Handler::UntrustChannel),
-            (compile(&format!("{prefix}trusted_channels$")), true, Handler::TrustedChannelsList),
-            (compile(&format!("{prefix}remove_queue\\s+(\\d+)$")), true, Handler::RemoveQueue),
-            (compile(&format!("{prefix}clear_queue$")), true, Handler::ClearQueue),
-            (compile(&format!("{prefix}delete\\s+(.+)$")), true, Handler::Delete),
+            (
+                compile(&format!("{prefix}trust_channel\\s+(.+)$")),
+                true,
+                Handler::TrustChannel,
+            ),
+            (
+                compile(&format!("{prefix}untrust_channel\\s+(\\w+)$")),
+                true,
+                Handler::UntrustChannel,
+            ),
+            (
+                compile(&format!("{prefix}trusted_channels$")),
+                true,
+                Handler::TrustedChannelsList,
+            ),
+            (
+                compile(&format!("{prefix}remove_queue\\s+(\\d+)$")),
+                true,
+                Handler::RemoveQueue,
+            ),
+            (
+                compile(&format!("{prefix}clear_queue$")),
+                true,
+                Handler::ClearQueue,
+            ),
+            (
+                compile(&format!("{prefix}delete\\s+(.+)$")),
+                true,
+                Handler::Delete,
+            ),
             (compile(&format!("{prefix}stats$")), false, Handler::Stats),
-            (compile(&format!("{prefix}top_songs(?:\\s+(\\d+))?$")), false, Handler::TopSongs),
-            (compile(&format!("{prefix}top_users(?:\\s+(\\d+))?$")), false, Handler::TopUsers),
-            (compile(&format!("{prefix}history(?:\\s+(\\d+))?$")), false, Handler::History),
-            (compile(&format!("{prefix}volume\\s+(\\d+)$")), true, Handler::Volume),
+            (
+                compile(&format!("{prefix}top_songs(?:\\s+(\\d+))?$")),
+                false,
+                Handler::TopSongs,
+            ),
+            (
+                compile(&format!("{prefix}top_users(?:\\s+(\\d+))?$")),
+                false,
+                Handler::TopUsers,
+            ),
+            (
+                compile(&format!("{prefix}history(?:\\s+(\\d+))?$")),
+                false,
+                Handler::History,
+            ),
+            (
+                compile(&format!("{prefix}volume\\s+(\\d+)$")),
+                true,
+                Handler::Volume,
+            ),
             (compile(&format!("{prefix}pause$")), true, Handler::Pause),
             (compile(&format!("{prefix}resume$")), true, Handler::Resume),
-            (compile(&format!("{prefix}repeat(?:\\s+(\\d+))?$")), true, Handler::Repeat),
-            (compile(&format!("{prefix}repeat_off$")), true, Handler::RepeatOff),
+            (
+                compile(&format!("{prefix}repeat(?:\\s+(\\d+))?$")),
+                true,
+                Handler::Repeat,
+            ),
+            (
+                compile(&format!("{prefix}repeat_off$")),
+                true,
+                Handler::RepeatOff,
+            ),
             (compile(&format!("{prefix}next$")), false, Handler::Next),
-            (compile(&format!("{prefix}queue_info$")), false, Handler::QueueInfo),
-            (compile(&format!("{prefix}duration\\s+(.+)$")), false, Handler::Duration),
+            (
+                compile(&format!("{prefix}queue_info$")),
+                false,
+                Handler::QueueInfo,
+            ),
+            (
+                compile(&format!("{prefix}duration\\s+(.+)$")),
+                false,
+                Handler::Duration,
+            ),
             (compile(&format!("{prefix}when$")), false, Handler::When),
-            (compile(&format!("{prefix}random(?:\\s+(\\d+))?$")), false, Handler::Random),
+            (
+                compile(&format!("{prefix}random(?:\\s+(\\d+))?$")),
+                false,
+                Handler::Random,
+            ),
             (compile(&format!("{prefix}ops$")), false, Handler::Ops),
-            (compile(&format!("{prefix}help(?:\\s+(\\w+))?$")), false, Handler::Help),
-            (compile(&format!("{prefix}version$")), false, Handler::Version),
+            (
+                compile(&format!("{prefix}help(?:\\s+(\\w+))?$")),
+                false,
+                Handler::Help,
+            ),
+            (
+                compile(&format!("{prefix}version$")),
+                false,
+                Handler::Version,
+            ),
             (compile(&format!("{prefix}uptime$")), false, Handler::Uptime),
             (compile(&format!("{prefix}vote$")), false, Handler::Vote),
         ];
@@ -211,7 +319,9 @@ impl CommandProcessor {
         let g2 = || groups.get(2).and_then(|o| o.clone());
 
         match handler {
-            Handler::Create => vec![self.playlist.cmd_create(username, g0().as_deref().unwrap_or(""))],
+            Handler::Create => vec![self
+                .playlist
+                .cmd_create(username, g0().as_deref().unwrap_or(""))],
             Handler::Playlist => {
                 let nome = g0().filter(|s| !s.is_empty());
                 let page = g1().and_then(|s| s.parse::<i64>().ok()).unwrap_or(1);
@@ -234,20 +344,30 @@ impl CommandProcessor {
                 g1().as_deref().unwrap_or(""),
                 g2().as_deref().unwrap_or(""),
             )],
-            Handler::Clear => vec![self.playlist.cmd_clear(username, g0().as_deref().unwrap_or(""))],
+            Handler::Clear => vec![self
+                .playlist
+                .cmd_clear(username, g0().as_deref().unwrap_or(""))],
             Handler::Pump => {
                 let nome = g0().filter(|s| !s.is_empty());
                 let n = g1().and_then(|s| s.parse::<usize>().ok()).unwrap_or(5);
-                vec![self.playlist.cmd_pump(username, nome.as_deref(), n, channel_id)]
+                vec![self
+                    .playlist
+                    .cmd_pump(username, nome.as_deref(), n, channel_id)]
             }
             Handler::Blacklist => vec![self.admin.cmd_blacklist(g0().as_deref().unwrap_or(""))],
             Handler::Unblacklist => vec![self.admin.cmd_unblacklist(g0().as_deref().unwrap_or(""))],
             Handler::BlacklistList => vec![self.admin.cmd_blacklist_list()],
             Handler::Skip => vec![self.admin.cmd_skip()],
-            Handler::TrustChannel => vec![self.admin.cmd_trust_channel(g0().as_deref().unwrap_or(""))],
-            Handler::UntrustChannel => vec![self.admin.cmd_untrust_channel(g0().as_deref().unwrap_or(""))],
+            Handler::TrustChannel => {
+                vec![self.admin.cmd_trust_channel(g0().as_deref().unwrap_or(""))]
+            }
+            Handler::UntrustChannel => vec![self
+                .admin
+                .cmd_untrust_channel(g0().as_deref().unwrap_or(""))],
             Handler::TrustedChannelsList => vec![self.admin.cmd_trusted_channels_list()],
-            Handler::RemoveQueue => vec![self.admin.cmd_remove_queue(g0().as_deref().unwrap_or(""))],
+            Handler::RemoveQueue => {
+                vec![self.admin.cmd_remove_queue(g0().as_deref().unwrap_or(""))]
+            }
             Handler::ClearQueue => vec![self.admin.cmd_clear_queue()],
             Handler::Delete => vec![self.admin.cmd_delete(g0().as_deref().unwrap_or(""))],
             Handler::Stats => vec![self.analytics.cmd_stats(username)],
@@ -280,7 +400,9 @@ impl CommandProcessor {
             }
             Handler::RepeatOff => vec![self.music.cmd_repeat_off(username)],
             Handler::Next => vec![self.music.cmd_next(username)],
-            Handler::Duration => vec![self.music.cmd_duration(username, g0().as_deref().unwrap_or(""))],
+            Handler::Duration => vec![self
+                .music
+                .cmd_duration(username, g0().as_deref().unwrap_or(""))],
             Handler::When => vec![self.music.cmd_when(username, channel_id)],
             Handler::Random => {
                 let n = g0().and_then(|s| s.parse::<i64>().ok()).unwrap_or(1);
@@ -348,7 +470,9 @@ impl CommandProcessor {
                 .downloader
                 .find_matching_file(song)
                 .unwrap_or_else(|| "unknown".to_string());
-            let result = self.playlist.cmd_add(username, playlist_name, song, &fp, username);
+            let result = self
+                .playlist
+                .cmd_add(username, playlist_name, song, &fp, username);
             if result.contains("✅") {
                 added.push(song.clone());
             } else {
@@ -362,11 +486,7 @@ impl CommandProcessor {
             format!("✅ Added {} song(s) to '{playlist_name}'!", added.len())
         } else {
             let failed_list = if failed.len() > 5 {
-                format!(
-                    "{}, and {} more",
-                    failed[..5].join(", "),
-                    failed.len() - 5
-                )
+                format!("{}, and {} more", failed[..5].join(", "), failed.len() - 5)
             } else {
                 failed.join(", ")
             };

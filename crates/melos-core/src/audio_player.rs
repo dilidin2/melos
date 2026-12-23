@@ -48,8 +48,7 @@ impl AudioPlayer {
     /// Opens the system default output sink.
     pub fn new() -> Self {
         let audio_dead = Arc::new(AtomicBool::new(false));
-        let device = Self::open_sink(audio_dead.clone())
-            .expect("no audio output device available");
+        let device = Self::open_sink(audio_dead.clone()).expect("no audio output device available");
         Self {
             device: Mutex::new(Some(device)),
             audio_dead,
@@ -129,10 +128,7 @@ impl AudioPlayer {
         };
         let player = {
             let device_guard = self.device.lock().unwrap();
-            let mixer = device_guard
-                .as_ref()
-                .expect("sink just opened")
-                .mixer();
+            let mixer = device_guard.as_ref().expect("sink just opened").mixer();
             rodio_play(mixer, BufReader::new(file))
         };
         let player = match player {

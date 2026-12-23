@@ -157,8 +157,7 @@ impl EventSub {
                                 break;
                             };
                             let (_tx2, mut rx2) = ws2.split();
-                            let deadline =
-                                tokio::time::Instant::now() + WELCOME_TIMEOUT;
+                            let deadline = tokio::time::Instant::now() + WELCOME_TIMEOUT;
                             let mut migrated = false;
                             while tokio::time::Instant::now() < deadline {
                                 let msg = tokio::select! {
@@ -169,12 +168,12 @@ impl EventSub {
                                 let Some(Ok(msg)) = msg else {
                                     break;
                                 };
-                                let tokio_tungstenite::tungstenite::Message::Text(
-                                    text,
-                                ) = msg else {
+                                let tokio_tungstenite::tungstenite::Message::Text(text) = msg
+                                else {
                                     continue;
                                 };
-                                let Ok(v2) = serde_json::from_str::<serde_json::Value>(&text) else {
+                                let Ok(v2) = serde_json::from_str::<serde_json::Value>(&text)
+                                else {
                                     continue;
                                 };
                                 let mt2 = v2
@@ -254,7 +253,10 @@ impl EventSub {
             }
         }
 
-        tracing::info!("EventSub session started (session_id={})", this.session_id());
+        tracing::info!(
+            "EventSub session started (session_id={})",
+            this.session_id()
+        );
         Ok(this)
     }
 

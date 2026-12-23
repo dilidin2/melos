@@ -59,11 +59,14 @@ fn main() {
             std::process::exit(1);
         }
     });
-    let chat_message =
-        Arc::new(ChatMessage::new(Arc::clone(&twitch_handler) as Arc<dyn MessageSender>));
+    let chat_message = Arc::new(ChatMessage::new(
+        Arc::clone(&twitch_handler) as Arc<dyn MessageSender>
+    ));
     let bot_state = Arc::new(Mutex::new(BotState::new()));
     let analytics = Arc::new(Mutex::new(Analytics::new(state_dir.to_str().unwrap())));
-    let playlist_manager = Arc::new(Mutex::new(PlaylistManager::new(state_dir.to_str().unwrap())));
+    let playlist_manager = Arc::new(Mutex::new(PlaylistManager::new(
+        state_dir.to_str().unwrap(),
+    )));
 
     // ── The bot (creates its own request queue) ──────────────────────────────
     let mut bot = SongRequestBot::new(
@@ -84,8 +87,7 @@ fn main() {
     bot.set_bot_state(Arc::clone(&bot_state));
     // Persist the queue in the XDG state directory (the bot's default is the
     // CWD-relative "data/queue.json" from the Python original).
-    bot.queue_persistence =
-        QueuePersistence::new(state_dir.join("queue.json").to_str().unwrap());
+    bot.queue_persistence = QueuePersistence::new(state_dir.join("queue.json").to_str().unwrap());
 
     // ── Command objects (share the bot's queue + state) ───────────────────────
     let utility_commands = Arc::new(UtilityCommands::new(
@@ -133,8 +135,7 @@ fn main() {
     twitch_handler.set_command_processor(Arc::clone(&command_processor));
 
     let bot = Arc::new(bot);
-    twitch_handler
-        .set_command_callback(Arc::clone(&bot) as Arc<dyn SongRequestHandler>);
+    twitch_handler.set_command_callback(Arc::clone(&bot) as Arc<dyn SongRequestHandler>);
 
     let runtime = tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
 
@@ -148,9 +149,8 @@ fn main() {
     // handlers for both and runs shutdown() once).
     let bot_for_signal = Arc::clone(&bot);
     runtime.spawn(async move {
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                .expect("failed to install SIGTERM handler");
+        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler");
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {
                 tracing::info!("Shutdown signal received (Ctrl+C)");

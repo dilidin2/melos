@@ -23,8 +23,12 @@ impl MelosPaths {
     /// them if missing.
     pub fn init() -> Self {
         let home = std::env::var("HOME").expect("HOME environment variable not set");
-        let xdg_config = std::env::var("XDG_CONFIG_HOME").ok().filter(|p| !p.is_empty());
-        let xdg_data = std::env::var("XDG_DATA_HOME").ok().filter(|p| !p.is_empty());
+        let xdg_config = std::env::var("XDG_CONFIG_HOME")
+            .ok()
+            .filter(|p| !p.is_empty());
+        let xdg_data = std::env::var("XDG_DATA_HOME")
+            .ok()
+            .filter(|p| !p.is_empty());
         Self::resolve(&home, xdg_config.as_deref(), xdg_data.as_deref())
     }
 

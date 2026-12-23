@@ -235,7 +235,11 @@ impl HelixClient {
             },
         });
         let v = self
-            .call(reqwest::Method::POST, "/eventsub/subscriptions", Some(&body))
+            .call(
+                reqwest::Method::POST,
+                "/eventsub/subscriptions",
+                Some(&body),
+            )
             .await?;
         v.get("data")
             .and_then(|d| d.get(0))
@@ -431,9 +435,7 @@ impl TwitchHandler {
         let (bot_login, bot_user_id) = match self.helix.get_me_raw().await {
             Ok(me) => me,
             Err(HelixError::Other(e)) => {
-                tracing::error!(
-                    "Unable to resolve bot user from access token ({e})"
-                );
+                tracing::error!("Unable to resolve bot user from access token ({e})");
                 return false;
             }
             Err(HelixError::Unauthorized) => {
@@ -462,17 +464,16 @@ impl TwitchHandler {
         // ── Channel id resolution ────────────────────────────────────────────
         // The EventSub chat subscription condition needs the channel's
         // NUMERIC user id, not its name.
-        let channel_user_id =
-            match self.helix.get_user_id_by_login(&self.target_channel).await {
-                Ok(id) => id,
-                Err(e) => {
-                    tracing::error!(
-                        "Unable to resolve channel '{}' id: {e}",
-                        self.target_channel
-                    );
-                    return false;
-                }
-            };
+        let channel_user_id = match self.helix.get_user_id_by_login(&self.target_channel).await {
+            Ok(id) => id,
+            Err(e) => {
+                tracing::error!(
+                    "Unable to resolve channel '{}' id: {e}",
+                    self.target_channel
+                );
+                return false;
+            }
+        };
         *self.channel_user_id.lock().unwrap() = Some(channel_user_id.clone());
         tracing::info!("Channel: {} (id={channel_user_id})", self.target_channel);
 
@@ -641,7 +642,11 @@ impl TwitchHandler {
             tracing::warn!("Not connected to Twitch; cannot send message");
             return false;
         };
-        match self.helix.send_chat_message(&broadcaster, &sender, message).await {
+        match self
+            .helix
+            .send_chat_message(&broadcaster, &sender, message)
+            .await
+        {
             Ok(()) => {
                 tracing::debug!("Sent chat message to #{}", self.target_channel);
                 true
@@ -903,10 +908,7 @@ async fn run_gateway_feed(
 /// owned by other processes (their session IDs are not in the list).
 ///
 /// Best-effort: listing or deleting failures are logged and skipped.
-async fn reap_own_session_subscriptions(
-    helix: &HelixClient,
-    session_ids: &[String],
-) {
+async fn reap_own_session_subscriptions(helix: &HelixClient, session_ids: &[String]) {
     if session_ids.is_empty() {
         return;
     }
@@ -988,7 +990,6 @@ async fn free_owned_subscription(helix: &HelixClient, path: &std::path::Path) {
     }
     clear_own_subscription_id(path);
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1106,15 +1107,7 @@ mod tests {
             let shutdown = Arc::clone(&shutdown);
             tokio::spawn(async move {
                 run_gateway_feed(
-                    "bot",
-                    "12345",
-                    &callback,
-                    &processor,
-                    "!",
-                    "sr",
-                    &connected,
-                    &shutdown,
-                    &base,
+                    "bot", "12345", &callback, &processor, "!", "sr", &connected, &shutdown, &base,
                 )
                 .await
             })
@@ -1152,7 +1145,15 @@ mod tests {
     #[tokio::test]
     async fn route_sr_to_callback() {
         let (cb, mut rx) = make_fake_cb();
-        TwitchHandler::route_chat_message("!", "sr", "alice", "!sr bella ciao", "12345", Some(cb), None);
+        TwitchHandler::route_chat_message(
+            "!",
+            "sr",
+            "alice",
+            "!sr bella ciao",
+            "12345",
+            Some(cb),
+            None,
+        );
         let (q, u, c) = next_call(&mut rx).await;
         assert_eq!(q, "bella ciao");
         assert_eq!(u, "alice");
@@ -1183,7 +1184,15 @@ mod tests {
         // "!SR" (uppercase command) must still route to the callback, and the
         // query must preserve its case.
         let (cb, mut rx) = make_fake_cb();
-        TwitchHandler::route_chat_message("!", "sr", "alice", "!SR Bella Ciao", "12345", Some(cb), None);
+        TwitchHandler::route_chat_message(
+            "!",
+            "sr",
+            "alice",
+            "!SR Bella Ciao",
+            "12345",
+            Some(cb),
+            None,
+        );
         let (q, u, _) = next_call(&mut rx).await;
         assert_eq!(q, "Bella Ciao");
         assert_eq!(u, "alice");
@@ -1198,11 +1207,22 @@ mod tests {
         // Keep a clone alive so the FakeCb (and its channel sender) isn't
         // dropped when route_chat_message returns early.
         let _keepalive = Arc::clone(&cb);
-        TwitchHandler::route_chat_message("!", "sr", "alice", "hello world", "12345", Some(cb), None);
+        TwitchHandler::route_chat_message(
+            "!",
+            "sr",
+            "alice",
+            "hello world",
+            "12345",
+            Some(cb),
+            None,
+        );
         // No callback should be invoked. Expect the timeout to fire (no
         // message within a short window).
         let result = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await;
-        assert!(result.is_err(), "expected no callback for a non-!sr message");
+        assert!(
+            result.is_err(),
+            "expected no callback for a non-!sr message"
+        );
     }
 
     // ── owned subscription id ──────────────────────────────────────────

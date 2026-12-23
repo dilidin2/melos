@@ -217,10 +217,18 @@ impl Config {
 
             // ── Download ──
             download_dir: {
-                let d = get(&raw, "download.download_dir", || "~/.local/share/melos/downloads".to_string());
+                let d = get(&raw, "download.download_dir", || {
+                    "~/.local/share/melos/downloads".to_string()
+                });
                 if d.starts_with("~/") {
-                    if let Ok(h) = std::env::var("HOME") { format!("{h}/{}", &d[2..]) } else { d }
-                } else { d }
+                    if let Ok(h) = std::env::var("HOME") {
+                        format!("{h}/{}", &d[2..])
+                    } else {
+                        d
+                    }
+                } else {
+                    d
+                }
             },
             max_workers: 5,
             download_timeout: 60,

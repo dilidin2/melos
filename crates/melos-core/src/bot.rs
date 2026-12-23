@@ -30,7 +30,9 @@ use crate::command_processor::CommandProcessor;
 use crate::music_downloader::MusicDownloader;
 use crate::state::{BotState, RepeatMode};
 use crate::twitch_handler::{SongRequestHandler, TwitchHandler};
-use crate::{Analytics, DuplicateCache, PersistedSong, QueuePersistence, RequestQueue, SongRequest};
+use crate::{
+    Analytics, DuplicateCache, PersistedSong, QueuePersistence, RequestQueue, SongRequest,
+};
 
 /// The main bot for music requests.
 pub struct SongRequestBot {
@@ -155,7 +157,9 @@ impl SongRequestBot {
                     .send_error(
                         channel_id,
                         username,
-                        &format!("Search failed for '{query}'. Nothing was added, try again later."),
+                        &format!(
+                            "Search failed for '{query}'. Nothing was added, try again later."
+                        ),
                     )
                     .await;
                 return;
@@ -169,7 +173,9 @@ impl SongRequestBot {
                     .send_error(
                         channel_id,
                         username,
-                        &format!("Search timed out for '{query}'. Nothing was added, try again later."),
+                        &format!(
+                            "Search timed out for '{query}'. Nothing was added, try again later."
+                        ),
                     )
                     .await;
                 return;
@@ -180,10 +186,10 @@ impl SongRequestBot {
         let status = result.get("status").and_then(|s| s.as_str()).unwrap_or("");
         if status != "local" && status != "ok" {
             let error = result.get("error").and_then(|e| e.as_str()).unwrap_or("");
-            tracing::info!(
-                "Request rejected by precheck ({status}): '{query}' from @{username}"
-            );
-            self.chat_message.send_error(channel_id, username, error).await;
+            tracing::info!("Request rejected by precheck ({status}): '{query}' from @{username}");
+            self.chat_message
+                .send_error(channel_id, username, error)
+                .await;
             return;
         }
 
@@ -234,9 +240,7 @@ impl SongRequestBot {
             .resolved_title
             .clone()
             .unwrap_or_else(|| query.to_string());
-        tracing::info!(
-            "Request added to queue: {query} → {display_title} (from @{username})"
-        );
+        tracing::info!("Request added to queue: {query} → {display_title} (from @{username})");
 
         self.chat_message
             .send_public(
@@ -322,21 +326,14 @@ impl SongRequestBot {
             return false;
         }
         self.request_queue.lock().unwrap().set_processing(true);
-        tracing::info!(
-            "Processing: '{}' from @{}",
-            request.query,
-            request.username
-        );
+        tracing::info!("Processing: '{}' from @{}", request.query, request.username);
 
         let mut file_path: Option<String> = None;
 
         // Check the duplicate cache first.
         if let Some((path, _)) = self.duplicate_cache.lock().unwrap().get(&request.query) {
             if std::path::Path::new(path).exists() {
-                tracing::info!(
-                    "Song already downloaded, using cache: '{}'",
-                    request.query
-                );
+                tracing::info!("Song already downloaded, using cache: '{}'", request.query);
                 file_path = Some(path.clone());
             } else {
                 tracing::warn!(
@@ -533,9 +530,7 @@ impl SongRequestBot {
         // Wait until the Twitch connection is ready before processing the
         // queue, so chat announcements aren't lost (the connection takes a few
         // seconds). Bail out early if shutting down.
-        while !self.shutdown_flag.load(Ordering::SeqCst)
-            && !self.twitch_handler.is_connected()
-        {
+        while !self.shutdown_flag.load(Ordering::SeqCst) && !self.twitch_handler.is_connected() {
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
 
@@ -744,7 +739,8 @@ impl SongRequestBot {
 #[async_trait]
 impl SongRequestHandler for SongRequestBot {
     async fn handle_song_request(&self, query: &str, username: &str, channel_id: &str) {
-        self.handle_song_request_inner(query, username, channel_id).await;
+        self.handle_song_request_inner(query, username, channel_id)
+            .await;
     }
 }
 

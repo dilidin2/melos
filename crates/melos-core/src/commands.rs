@@ -699,9 +699,7 @@ impl MusicCommands {
             state.reset_votes();
             drop(state);
             self.audio_player.stop();
-            format!(
-                "⏭️ Song skipped! ({required}/{required} votes: {voters_list})"
-            )
+            format!("⏭️ Song skipped! ({required}/{required} votes: {voters_list})")
         } else {
             let remaining = required - voter_count;
             format!(
@@ -879,10 +877,7 @@ impl MusicCommands {
             };
             self.request_queue.lock().unwrap().put(request);
             // Update tracking to avoid consecutive repetitions.
-            self.bot_state
-                .lock()
-                .unwrap()
-                .last_random_song = Some(song_file.clone());
+            self.bot_state.lock().unwrap().last_random_song = Some(song_file.clone());
         }
         let song_names: Vec<String> = selected
             .iter()
