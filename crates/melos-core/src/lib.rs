@@ -31,6 +31,7 @@ pub mod command_processor;
 pub mod commands;
 pub mod config;
 pub mod eventsub;
+pub mod gateway;
 pub mod music_downloader;
 pub mod paths;
 pub mod state;

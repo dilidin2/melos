@@ -44,8 +44,9 @@ pub enum EventSubEvent {
     ChatMessage(ChatEvent),
 }
 
-/// Parses a `notification` event payload into a typed event.
-fn parse_event(subscription_type: &str, e: &serde_json::Value) -> Option<EventSubEvent> {
+/// Parses a `notification` event payload into a typed event. Visible to the
+/// gateway client, which receives the same `payload.event` objects over HTTP.
+pub(crate) fn parse_event(subscription_type: &str, e: &serde_json::Value) -> Option<EventSubEvent> {
     match subscription_type {
         "channel.chat.message" => Some(EventSubEvent::ChatMessage(ChatEvent {
             chatter_user_id: e.get("chatter_user_id")?.as_str()?.to_string(),
